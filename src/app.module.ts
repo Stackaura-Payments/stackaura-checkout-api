@@ -1,3 +1,4 @@
+import { BusinessVerificationModule } from './business-verification/business-verification.module';
 import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AppController } from './app.controller';
@@ -24,6 +25,7 @@ import { ShopifyModule } from './shopify/shopify.module';
     CheckoutModule,
     PayoutsModule,
     AuthModule,
+    BusinessVerificationModule,
     SupportModule,
     AdminModule,
     ShopifyModule,
