@@ -21,6 +21,16 @@ const isolated = url && new URL(url).hostname === '127.0.0.1' && new URL(url).po
     await pool.query(`INSERT INTO "Merchant" VALUES ('m1'),('m2'); INSERT INTO "Payment" VALUES ('p1','m1','PAID',1000,'ZAR',100,900),('p2','m1','PAID',1000,'USD',100,900),('p3','m1','PAID',1000,'ZAR',100,900)`);
   });
   afterAll(async () => { await pool?.end(); await admin?.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); await admin?.end(); });
+  it('keeps owner access while enabling server-only table row security', async () => {
+    // The release migration also covers refund/idempotency tables created by their own migrations.
+    await pool.query('CREATE TABLE "PaystackRefund" (id TEXT); CREATE TABLE "PaystackRefundOutbox" (id TEXT); CREATE TABLE "IdempotencyKey" (id TEXT)');
+    try {
+      await pool.query(readFileSync(resolve(__dirname, '../../prisma/migrations/20261129122000_refund_server_only_access/migration.sql'), 'utf8'));
+      const r = await pool.query(`SELECT relrowsecurity FROM pg_class WHERE oid='"LedgerEntry"'::regclass`);
+      expect(r.rows[0].relrowsecurity).toBe(true);
+      expect(await postPaymentLedger(pool,input)).toHaveLength(3);
+    } finally { await pool.query('DROP TABLE "PaystackRefund", "PaystackRefundOutbox", "IdempotencyKey"'); }
+  });
   it('balances payment debit, merchant credit and fee credit', async () => {
     const rows = await postPaymentLedger(pool, input);
     expect(rows).toHaveLength(3);
