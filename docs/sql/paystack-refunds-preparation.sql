@@ -1,0 +1,5 @@
+-- Reference only. This old preparation script has been superseded.
+-- Canonical reviewed migration:
+-- prisma/migrations/20261128023000_paystack_refund_ledger/migration.sql
+-- Apply via the normal Prisma migration workflow to an isolated/staging database first.
+-- Do not run a second copy of the DDL from docs.

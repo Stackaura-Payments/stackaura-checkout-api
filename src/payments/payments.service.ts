@@ -1,3 +1,4 @@
+import { postPaymentLedger, type PaymentLedgerInput } from './payment-ledger';
 import {
   BadRequestException,
   ConflictException,
@@ -9,8 +10,6 @@ import {
 import {
   GatewayProvider,
   IntentStatus,
-  LedgerAccount,
-  LedgerDirection,
   PaymentStatus,
   Prisma,
   SubscriptionInterval,
@@ -1626,152 +1625,8 @@ export class PaymentsService {
     return PaymentStatus.PENDING;
   }
 
-  private async computeLedgerBalanceAfter(args: {
-    tx: Prisma.TransactionClient;
-    merchantId: string;
-    account: LedgerAccount;
-    direction: LedgerDirection;
-    amountCents: number;
-  }) {
-    const existing = await args.tx.ledgerEntry.findMany({
-      where: {
-        merchantId: args.merchantId,
-        account: args.account,
-      },
-      select: {
-        amountCents: true,
-        direction: true,
-      },
-    });
-
-    const currentBalance = existing.reduce((sum, entry) => {
-      return (
-        sum +
-        (entry.direction === LedgerDirection.CREDIT
-          ? entry.amountCents
-          : -entry.amountCents)
-      );
-    }, 0);
-
-    return (
-      currentBalance +
-      (args.direction === LedgerDirection.CREDIT
-        ? args.amountCents
-        : -args.amountCents)
-    );
-  }
-
-  private async createLedgerEntry(args: {
-    tx: Prisma.TransactionClient;
-    merchantId: string;
-    paymentIntentId?: string | null;
-    paymentId?: string | null;
-    payoutId?: string | null;
-    account: LedgerAccount;
-    direction: LedgerDirection;
-    amountCents: number;
-    currency: string;
-    description?: string | null;
-  }) {
-    const balanceAfter = await this.computeLedgerBalanceAfter({
-      tx: args.tx,
-      merchantId: args.merchantId,
-      account: args.account,
-      direction: args.direction,
-      amountCents: args.amountCents,
-    });
-
-    return args.tx.ledgerEntry.create({
-      data: {
-        merchantId: args.merchantId,
-        paymentIntentId: args.paymentIntentId ?? undefined,
-        paymentId: args.paymentId ?? undefined,
-        payoutId: args.payoutId ?? undefined,
-        account: args.account,
-        direction: args.direction,
-        amountCents: args.amountCents,
-        currency: args.currency,
-        balanceAfter,
-        description: args.description ?? undefined,
-      },
-    });
-  }
-
-  async writeSuccessfulPaymentLedger(args: {
-    merchantId: string;
-    amountCents: number;
-    currency: string;
-    platformFeeCents: number;
-    merchantNetCents: number;
-    paymentIntentId?: string | null;
-    paymentId?: string | null;
-    description?: string | null;
-  }) {
-    if (args.amountCents <= 0) {
-      throw new BadRequestException('amountCents must be positive');
-    }
-
-    if (args.platformFeeCents < 0 || args.merchantNetCents < 0) {
-      throw new BadRequestException('Ledger amounts cannot be negative');
-    }
-
-    if (args.platformFeeCents + args.merchantNetCents !== args.amountCents) {
-      throw new BadRequestException(
-        'Ledger amounts must balance to total payment amount',
-      );
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const entries = [] as Array<
-        Awaited<ReturnType<typeof tx.ledgerEntry.create>>
-      >;
-
-      entries.push(
-        await this.createLedgerEntry({
-          tx,
-          merchantId: args.merchantId,
-          paymentIntentId: args.paymentIntentId,
-          paymentId: args.paymentId,
-          account: LedgerAccount.CUSTOMER_FUNDS,
-          direction: LedgerDirection.DEBIT,
-          amountCents: args.amountCents,
-          currency: args.currency,
-          description: args.description ?? 'Customer payment received',
-        }),
-      );
-
-      entries.push(
-        await this.createLedgerEntry({
-          tx,
-          merchantId: args.merchantId,
-          paymentIntentId: args.paymentIntentId,
-          paymentId: args.paymentId,
-          account: LedgerAccount.MERCHANT_BALANCE,
-          direction: LedgerDirection.CREDIT,
-          amountCents: args.merchantNetCents,
-          currency: args.currency,
-          description: 'Merchant balance credited',
-        }),
-      );
-
-      if (args.platformFeeCents > 0) {
-        entries.push(
-          await this.createLedgerEntry({
-            tx,
-            merchantId: args.merchantId,
-            paymentIntentId: args.paymentIntentId,
-            paymentId: args.paymentId,
-            account: LedgerAccount.PLATFORM_FEES,
-            direction: LedgerDirection.CREDIT,
-            amountCents: args.platformFeeCents,
-            currency: args.currency,
-            description: 'Stackaura platform fee',
-          }),
-        );
-      }
-
-      return entries;
-    });
+  async writeSuccessfulPaymentLedger(args: PaymentLedgerInput) {
+    return postPaymentLedger(this.prisma.refundDatabasePool(), args);
   }
 
   async recordSuccessfulPaymentLedgerByPaymentId(paymentIdPlain: string) {
@@ -1802,20 +1657,6 @@ export class PaymentsService {
       throw new BadRequestException(
         'Ledger can only be recorded for paid payments',
       );
-    }
-
-    const existingLedger = await this.prisma.ledgerEntry.findFirst({
-      where: {
-        paymentId: payment.id,
-      },
-      select: { id: true },
-    });
-
-    if (existingLedger) {
-      return this.prisma.ledgerEntry.findMany({
-        where: { paymentId: payment.id },
-        orderBy: { createdAt: 'asc' },
-      });
     }
 
     return this.writeSuccessfulPaymentLedger({
@@ -3297,9 +3138,9 @@ export class PaymentsService {
       localStatus = nextStatus;
       synced = true;
 
-      if (payment.status !== nextStatus && nextStatus === PaymentStatus.PAID) {
+      if (nextStatus === PaymentStatus.PAID) {
         await this.recordSuccessfulPaymentLedgerByPaymentId(payment.id);
-        await this.fulfillPaidSignupPayment(payment.id);
+        if (payment.status !== nextStatus) await this.fulfillPaidSignupPayment(payment.id);
       }
     }
 
