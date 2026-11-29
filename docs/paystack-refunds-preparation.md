@@ -1,6 +1,6 @@
 # Paystack refund ledger integration
 
-Updated 28 November 2026. Implemented locally; not deployed. Production database untouched. No real Paystack refunds executed.
+Updated 29 November 2026. Staging partial refund completed and reconciled; the full-refund provider test is in progress. Production activation is pending verification. No live refunds have been executed.
 
 ## Implemented
 
@@ -12,13 +12,13 @@ Updated 28 November 2026. Implemented locally; not deployed. Production database
 
 ## Activation gates
 
-All refund endpoints require both `NODE_ENV` other than `production` and `PAYSTACK_REFUNDS_ENABLED=sandbox`. This is an explicit local/staging opt-in; production stays disabled even if the flag is set. Every write/reconcile must reference an original test payment. The old generic boolean-only gateway refund adapter remains fail-closed; use the lifecycle service behind the sandbox endpoint.
+Refund endpoints use explicit environment/mode gates: non-production requires `PAYSTACK_REFUNDS_ENABLED=sandbox` and original test payments; production requires `PAYSTACK_REFUNDS_ENABLED=live` and original live payments. Missing or invalid configuration disables refunds. Merchant session authorization, active OWNER/ADMIN membership, original mode, and merchant-specific matching credentials are always required. Set the flag to `disabled` to disable execution. The generic boolean gateway adapter remains disabled; these routes use the asynchronous lifecycle service.
 
-No database migration or environment flag was changed on a deployed service. Apply the reviewed migration to an isolated/staging database before using these routes there. Do not apply the old docs SQL: it now points to the canonical Prisma migration.
+Inspect baseline production schema compatibility before promotion. Do not copy staging records or credentials into production. The outbox is a durable audit of refund changes; downstream delivery and Shopify integration remain unimplemented. Reconciliation is currently explicit through the authenticated endpoint, with failed and ambiguous requests retaining their reserved budget.
 
 ## Sandbox request contract
 
-Session cookie: existing authenticated merchant session. Headers: `x-stackaura-merchant-id` for an authorized active merchant and stable `idempotency-key`. POST JSON: `{ "paymentId": "<existing test payment>", "amountCents": 500 }`. Amounts are positive integer subunits, bounded by the original payment less all reserved refunds. A full refund is explicitly the full remaining amount. Reusing a key with a different payment, amount or mode is a conflict. Responses contain only refund ID, payment ID, amount, currency, mode and state.
+Session cookie: existing authenticated merchant session. Headers: `x-stackaura-merchant-id` for an authorized active merchant and stable `idempotency-key`. POST JSON: `{ "paymentId": "<existing test payment>", "amountCents": 500 }`. Amounts are positive integer subunits, bounded by the original payment less all reserved refunds. A full refund is the full original payment amount when no earlier refunds exist; refunding a remaining balance after a partial refund is a separate partial request. Reusing a key with a different payment, amount or mode is a conflict. Responses contain only refund ID, payment ID, amount, currency, mode and state.
 
 The request's user ID is retained for audit. Provider references and credentials are not returned to the browser. Never use live keys or construct paid test records on production for testing.
 

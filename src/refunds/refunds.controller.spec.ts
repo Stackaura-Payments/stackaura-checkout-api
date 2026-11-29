@@ -124,6 +124,26 @@ describe("Merchant refund HTTP authorization", () => {
     expect((await send()).status).toBe(403);
     expect(prepare).not.toHaveBeenCalled();
   });
+  it("permits live refunds only with explicit production live configuration", async () => {
+    process.env.NODE_ENV = "production";
+    process.env.PAYSTACK_REFUNDS_ENABLED = "live";
+    payment.mockResolvedValue({ rawGateway: { paystack: { rawEvent: { data: { domain: "live" } } } } });
+    prepare.mockResolvedValueOnce({ ...row, testMode: false });
+    load.mockResolvedValueOnce({ ...row, testMode: false });
+    expect((await send()).status).toBe(201);
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ testMode: false, merchantId: "m1", requestedByUserId: "u1" }));
+  });
+  it("rejects test payments in live production", async () => {
+    process.env.NODE_ENV = "production";
+    process.env.PAYSTACK_REFUNDS_ENABLED = "live";
+    expect((await send()).status).toBe(403);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+  it("does not permit live configuration outside production", async () => {
+    process.env.PAYSTACK_REFUNDS_ENABLED = "live";
+    expect((await send()).status).toBe(503);
+    expect(prepare).not.toHaveBeenCalled();
+  });
   it("derives identity and mode on the server and returns no provider metadata", async () => {
     const response = await send();
     expect(response.status).toBe(201);

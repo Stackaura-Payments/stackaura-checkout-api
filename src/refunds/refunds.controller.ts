@@ -87,12 +87,17 @@ export class RefundsController {
     return merchantId;
   }
 
-  private sandboxOnly() {
-    if (
-      process.env.NODE_ENV === 'production' ||
-      process.env.PAYSTACK_REFUNDS_ENABLED !== 'sandbox'
-    )
-      throw new ServiceUnavailableException('Refunds are disabled');
+  private enabledMode(): 'sandbox' | 'live' {
+    const mode = process.env.PAYSTACK_REFUNDS_ENABLED;
+    if (mode === 'sandbox' && process.env.NODE_ENV !== 'production') return mode;
+    if (mode === 'live' && process.env.NODE_ENV === 'production') return mode;
+    throw new ServiceUnavailableException('Refunds are disabled');
+  }
+
+  private requireMatchingMode(testMode: boolean) {
+    const mode = this.enabledMode();
+    if (testMode !== (mode === 'sandbox'))
+      throw new ForbiddenException('Refund payment mode does not match enabled environment');
   }
 
   private publicRecord(row: RefundReservation) {
@@ -143,7 +148,7 @@ export class RefundsController {
     body: RefundRequestDto,
   ) {
     const merchantId = this.authorize(req);
-    this.sandboxOnly();
+    this.enabledMode();
     if (!idempotencyKey?.trim() || idempotencyKey.length > 128)
       throw new BadRequestException('A stable idempotency-key is required');
     const payment = await this.prisma.payment.findFirst({
@@ -157,10 +162,7 @@ export class RefundsController {
     } catch {
       throw new BadRequestException('Original payment mode is unavailable');
     }
-    if (!testMode)
-      throw new ForbiddenException(
-        'Only original test payments may be refunded in sandbox',
-      );
+    this.requireMatchingMode(testMode);
     const row = await this.refunds.prepare({
       merchantId,
       paymentId: body.paymentId,
@@ -176,19 +178,18 @@ export class RefundsController {
   @Get(':id')
   async get(@Req() req: SessionRequest, @Param('id') id: string) {
     const merchantId = this.authorize(req);
-    this.sandboxOnly();
-    return this.publicRecord(await this.ledger.load(merchantId, id));
+    this.enabledMode();
+    const row = await this.ledger.load(merchantId, id);
+    this.requireMatchingMode(row.testMode);
+    return this.publicRecord(row);
   }
 
   @Post(':id/reconcile')
   async reconcile(@Req() req: SessionRequest, @Param('id') id: string) {
     const merchantId = this.authorize(req);
-    this.sandboxOnly();
+    this.enabledMode();
     const row = await this.ledger.load(merchantId, id);
-    if (!row.testMode)
-      throw new ForbiddenException(
-        'Only test refunds may be reconciled in sandbox',
-      );
+    this.requireMatchingMode(row.testMode);
     await this.refunds.reconcile(merchantId, id);
     return this.publicRecord(await this.ledger.load(merchantId, id));
   }
