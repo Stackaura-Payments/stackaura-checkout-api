@@ -44,7 +44,7 @@ export class PaystackRefundClient {
 
   async reconcile(ctx: RefundContext): Promise<RefundOutcome> {
     this.validate(ctx);
-    const transactionId = await this.verifyTransaction(ctx);
+    const transactionId = await this.verifyTransaction(ctx, true);
     const response = await this.call(
       `/refund?reference=${encodeURIComponent(ctx.refundReference)}`,
       ctx,
@@ -121,14 +121,19 @@ export class PaystackRefundClient {
     return payload;
   }
 
-  private async verifyTransaction(ctx: RefundContext): Promise<string> {
+  private async verifyTransaction(
+    ctx: RefundContext,
+    reconciling = false,
+  ): Promise<string> {
     const { data } = await this.call(
       `/transaction/verify/${encodeURIComponent(ctx.transactionReference)}`,
       ctx,
     );
     if (
       !data ||
-      data.status !== "success" ||
+      // Reversed can mean a refund or chargeback; only the matched refund below
+      // can establish completion. Creation still requires a successful payment.
+      (data.status !== "success" && !(reconciling && data.status === "reversed")) ||
       data.reference !== ctx.transactionReference ||
       data.currency !== ctx.currency ||
       data.domain !== (ctx.testMode ? "test" : "live") ||
