@@ -916,6 +916,17 @@ describe('PaymentsService', () => {
     expect(result.localStatus).toBe('PAID');
     expect(result.providerStatus).toBe('success');
     expect(result.synced).toBe(true);
+    // A previous PAID update may have committed before ledger posting failed.
+    prisma.payment.findFirst.mockResolvedValue({
+      ...paymentBase, gateway: 'PAYSTACK', status: 'PAID',
+      reference: 'INV-PAYSTACK-STATUS', gatewayRef: 'access_123',
+      merchant: { paystackSecretKey: 'sk_test_secret', paystackTestMode: true },
+      rawGateway: { provider: 'PAYSTACK', paystack: { reference: 'INV-PAYSTACK-STATUS' } },
+    });
+    await service.getPaystackPaymentStatus('m-1', 'INV-PAYSTACK-STATUS');
+    expect(service.recordSuccessfulPaymentLedgerByPaymentId).toHaveBeenCalledTimes(2);
+    expect(service.fulfillPaidSignupPayment).toHaveBeenCalledTimes(1);
+
   });
 
   it('builds hosted checkout context with Paystack as an explicit selectable rail', async () => {

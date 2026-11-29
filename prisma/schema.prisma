@@ -7,6 +7,8 @@ datasource db {
 }
 
 model Merchant {
+  paystackRefunds PaystackRefund[]
+  refundOutbox PaystackRefundOutbox[]
   businessVerification BusinessVerification?
   id                    String                @id @default(dbgenerated("(gen_random_uuid())::text"))
   name                  String
@@ -214,6 +216,9 @@ model Payment {
   @@index([merchantId, createdAt])
   @@index([merchantId, reference])
   @@index([status])
+  paystackRefunds PaystackRefund[]
+  @@unique([id, merchantId])
+
 }
 
 model PaymentAttempt {
@@ -623,4 +628,43 @@ model IdempotencyKey {
   @@index([merchantId])
   @@index([paymentId])
   @@index([paymentIntentId])
+}
+
+
+model PaystackRefund {
+  id String @id
+  merchantId String
+  paymentId String
+  idempotencyKey String
+  requestedByUserId String
+  transactionReference String
+  refundReference String @unique
+  amountCents Int
+  currency String
+  testMode Boolean
+  state String
+  providerRefundId String?
+  version Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @db.Timestamptz(6)
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  payment Payment @relation(fields: [paymentId, merchantId], references: [id, merchantId], onDelete: Restrict)
+  outbox PaystackRefundOutbox[]
+  @@unique([merchantId, idempotencyKey])
+  @@index([paymentId])
+  @@index([state, updatedAt])
+}
+
+model PaystackRefundOutbox {
+  id String @id
+  refundId String
+  merchantId String
+  version Int
+  payload Json
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  deliveredAt DateTime? @db.Timestamptz(6)
+  refund PaystackRefund @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  @@unique([refundId, version])
+  @@index([deliveredAt, createdAt])
 }
