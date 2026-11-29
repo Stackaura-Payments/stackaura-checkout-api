@@ -47,6 +47,24 @@ export class MerchantsController {
   }
 
   // POST /v1/merchants/signup
+  @ApiOperation({ summary: 'Create a merchant account', security: [] })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['businessName', 'email', 'password'],
+      properties: {
+        businessName: { type: 'string', example: 'Stackaura Refund Sandbox' },
+        email: { type: 'string', format: 'email' },
+        password: {
+          type: 'string',
+          format: 'password',
+          minLength: 6,
+          writeOnly: true,
+        },
+        country: { type: 'string', example: 'ZA' },
+      },
+    },
+  })
   @Post('signup')
   async signup(
     @Body()
@@ -333,7 +351,8 @@ export class MerchantsController {
       return this.merchantsService.testPaystackGatewayConnection(merchantId);
     } catch (error) {
       this.logGatewayControllerError({
-        routeName: 'POST /v1/merchants/:merchantId/gateways/paystack/test-connection',
+        routeName:
+          'POST /v1/merchants/:merchantId/gateways/paystack/test-connection',
         merchantId,
         requestMethod: req.method ?? 'POST',
         body: null,
