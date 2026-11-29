@@ -17,7 +17,8 @@ import {
   ServiceUnavailableException,
   NotFoundException,
   BadRequestException,
-} from "@nestjs/common";
+} from '@nestjs/common';
+import { ApiBody, ApiHeader, ApiTags } from '@nestjs/swagger';
 import {
   IsInt,
   IsString,
@@ -25,20 +26,20 @@ import {
   MaxLength,
   Min,
   MinLength,
-} from "class-validator";
+} from 'class-validator';
 import {
   SessionAuthGuard,
   type SessionRequest,
-} from "../auth/session-auth.guard";
-import { SkipApiKeyGuard } from "../auth/skip-api-key.decorator";
-import { PrismaService } from "../prisma/prisma.service";
-import { PaystackRefundService } from "../gateways/paystack-refund.service";
+} from '../auth/session-auth.guard';
+import { SkipApiKeyGuard } from '../auth/skip-api-key.decorator';
+import { PrismaService } from '../prisma/prisma.service';
+import { PaystackRefundService } from '../gateways/paystack-refund.service';
 import {
   PaystackRefundLedger,
   originalPaystackMode,
   RefundLedgerError,
   type RefundReservation,
-} from "../gateways/paystack-refund.ledger";
+} from '../gateways/paystack-refund.ledger';
 
 export class RefundRequestDto {
   @IsString() @MinLength(1) @MaxLength(128) paymentId!: string;
@@ -59,7 +60,13 @@ export class RefundLedgerExceptionFilter implements ExceptionFilter {
 @SkipApiKeyGuard()
 @UseGuards(SessionAuthGuard)
 @UseFilters(RefundLedgerExceptionFilter)
-@Controller("refunds/paystack")
+@ApiTags('refunds')
+@ApiHeader({
+  name: 'x-stackaura-merchant-id',
+  required: true,
+  schema: { type: 'string', example: '3ef7de97-43f4-4598-8da5-2cde4097e6c8' },
+})
+@Controller('refunds/paystack')
 export class RefundsController {
   constructor(
     private readonly prisma: PrismaService,
@@ -68,24 +75,24 @@ export class RefundsController {
   ) {}
 
   private authorize(req: SessionRequest): string {
-    const header = req.headers?.["x-stackaura-merchant-id"];
-    const merchantId = typeof header === "string" ? header.trim() : "";
+    const header = req.headers?.['x-stackaura-merchant-id'];
+    const merchantId = typeof header === 'string' ? header.trim() : '';
     const member = req.sessionAuth?.memberships.find(
       (m) => m.merchant.id === merchantId,
     );
     if (!merchantId || !member)
-      throw new UnauthorizedException("Merchant access denied");
-    if (!["OWNER", "ADMIN"].includes(member.role) || !member.merchant.isActive)
-      throw new ForbiddenException("Refund access denied");
+      throw new UnauthorizedException('Merchant access denied');
+    if (!['OWNER', 'ADMIN'].includes(member.role) || !member.merchant.isActive)
+      throw new ForbiddenException('Refund access denied');
     return merchantId;
   }
 
   private sandboxOnly() {
     if (
-      process.env.NODE_ENV === "production" ||
-      process.env.PAYSTACK_REFUNDS_ENABLED !== "sandbox"
+      process.env.NODE_ENV === 'production' ||
+      process.env.PAYSTACK_REFUNDS_ENABLED !== 'sandbox'
     )
-      throw new ServiceUnavailableException("Refunds are disabled");
+      throw new ServiceUnavailableException('Refunds are disabled');
   }
 
   private publicRecord(row: RefundReservation) {
@@ -99,10 +106,33 @@ export class RefundsController {
     };
   }
 
+  @ApiHeader({
+    name: 'idempotency-key',
+    required: true,
+    schema: { type: 'string', example: 'sa-refund-partial-20261129-01' },
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['paymentId', 'amountCents'],
+      properties: {
+        paymentId: {
+          type: 'string',
+          example: '84eb960f-7250-4c98-9e2b-3cd25766d009',
+        },
+        amountCents: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 2147483647,
+          example: 400,
+        },
+      },
+    },
+  })
   @Post()
   async create(
     @Req() req: SessionRequest,
-    @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Body(
       new ValidationPipe({
         whitelist: true,
@@ -115,21 +145,21 @@ export class RefundsController {
     const merchantId = this.authorize(req);
     this.sandboxOnly();
     if (!idempotencyKey?.trim() || idempotencyKey.length > 128)
-      throw new BadRequestException("A stable idempotency-key is required");
+      throw new BadRequestException('A stable idempotency-key is required');
     const payment = await this.prisma.payment.findFirst({
       where: { id: body.paymentId, merchantId },
       select: { rawGateway: true },
     });
-    if (!payment) throw new NotFoundException("Payment not found");
+    if (!payment) throw new NotFoundException('Payment not found');
     let testMode: boolean;
     try {
       testMode = originalPaystackMode(payment.rawGateway);
     } catch {
-      throw new BadRequestException("Original payment mode is unavailable");
+      throw new BadRequestException('Original payment mode is unavailable');
     }
     if (!testMode)
       throw new ForbiddenException(
-        "Only original test payments may be refunded in sandbox",
+        'Only original test payments may be refunded in sandbox',
       );
     const row = await this.refunds.prepare({
       merchantId,
@@ -143,21 +173,21 @@ export class RefundsController {
     return this.publicRecord(await this.ledger.load(merchantId, row.id));
   }
 
-  @Get(":id")
-  async get(@Req() req: SessionRequest, @Param("id") id: string) {
+  @Get(':id')
+  async get(@Req() req: SessionRequest, @Param('id') id: string) {
     const merchantId = this.authorize(req);
     this.sandboxOnly();
     return this.publicRecord(await this.ledger.load(merchantId, id));
   }
 
-  @Post(":id/reconcile")
-  async reconcile(@Req() req: SessionRequest, @Param("id") id: string) {
+  @Post(':id/reconcile')
+  async reconcile(@Req() req: SessionRequest, @Param('id') id: string) {
     const merchantId = this.authorize(req);
     this.sandboxOnly();
     const row = await this.ledger.load(merchantId, id);
     if (!row.testMode)
       throw new ForbiddenException(
-        "Only test refunds may be reconciled in sandbox",
+        'Only test refunds may be reconciled in sandbox',
       );
     await this.refunds.reconcile(merchantId, id);
     return this.publicRecord(await this.ledger.load(merchantId, id));
