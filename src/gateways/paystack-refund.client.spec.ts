@@ -70,6 +70,7 @@ describe("Paystack refund transport", () => {
     { domain: "live" },
     { reference: "other" },
     { status: "failed" },
+    { status: "reversed" },
   ])("does not refund mismatched transaction: %j", async (override) => {
     const request = jest
       .fn()
@@ -102,6 +103,28 @@ describe("Paystack refund transport", () => {
       "reserved context",
     );
   });
+  it("reconciles a processed refund after the transaction becomes reversed", async () => {
+    const request = jest.fn()
+      .mockResolvedValueOnce(response({ ...transaction, status: "reversed" }))
+      .mockResolvedValueOnce(response([{ ...refund, status: "processed" }]));
+    expect(await new PaystackRefundClient(request).reconcile(ctx)).toEqual({
+      state: "processed", providerRefundId: "7",
+    });
+    expect(request.mock.calls.every((call) => call[1].method === "GET")).toBe(true);
+  });
+  it("does not infer a refund from reversal alone", async () => {
+    const request = jest.fn()
+      .mockResolvedValueOnce(response({ ...transaction, status: "reversed" }))
+      .mockResolvedValueOnce(response([]));
+    expect((await new PaystackRefundClient(request).reconcile(ctx)).state).toBe("unknown");
+  });
+  it.each([{ status: "failed" }, { currency: "USD" }, { domain: "live" }])(
+    "rejects mismatched reconciliation transaction %j", async (override) => {
+      const request = jest.fn().mockResolvedValueOnce(response({ ...transaction, ...override }));
+      await expect(new PaystackRefundClient(request).reconcile(ctx)).rejects.toThrow();
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
   it("keeps missing reconciliation unknown", async () => {
     const request = jest
       .fn()
