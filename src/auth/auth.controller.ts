@@ -11,6 +11,7 @@ import {
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ApiBody, ApiOperation } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { SocialAuthService, socialProvider } from './social-auth.service';
@@ -85,6 +86,17 @@ export class AuthController {
     } as const;
   }
 
+  @ApiOperation({ summary: 'Sign in and set the session cookie', security: [] })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['email', 'password'],
+      properties: {
+        email: { type: 'string', format: 'email' },
+        password: { type: 'string', format: 'password', writeOnly: true },
+      },
+    },
+  })
   @Post('login')
   async login(
     @Body() body: LoginDto,
