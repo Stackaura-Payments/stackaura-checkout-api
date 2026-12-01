@@ -39,6 +39,18 @@ export class BusinessVerificationController {
   get(@Req() req: SessionRequest, @Param('merchantId') merchantId: string) {
     return this.service.get(this.user(req), merchantId);
   }
+  @Get('merchants/:merchantId/business-verification/representative-sandbox')
+  @Header('Cache-Control', 'no-store')
+  representativeStatus(@Req() req: SessionRequest, @Param('merchantId') merchantId: string) {
+    return this.service.representativeSandbox(this.user(req), merchantId, false);
+  }
+
+  @Post('merchants/:merchantId/business-verification/representative-sandbox')
+  @Header('Cache-Control', 'no-store')
+  representativeStart(@Req() req: SessionRequest, @Param('merchantId') merchantId: string) {
+    return this.service.representativeSandbox(this.user(req, true), merchantId, true);
+  }
+
   @Post('merchants/:merchantId/business-verification')
   save(
     @Req() req: SessionRequest,
