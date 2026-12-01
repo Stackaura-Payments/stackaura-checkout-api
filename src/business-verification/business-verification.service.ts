@@ -51,7 +51,7 @@ export class BusinessVerificationService {
   private async authorize(userId: string, merchantId: string, write = false) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { isActive: true },
+      select: { isActive: true, email: true },
     });
     if (!user?.isActive)
       throw new UnauthorizedException('Account is not active');
@@ -61,6 +61,7 @@ export class BusinessVerificationService {
     });
     if (!membership || (write && membership.role !== 'OWNER'))
       throw new ForbiddenException('Workspace owner access is required');
+    return user;
   }
 
   async get(userId: string, merchantId: string) {
@@ -83,11 +84,13 @@ export class BusinessVerificationService {
   }
 
   async representativeSandbox(userId: string, merchantId: string, start: boolean, live = false) {
-    await this.authorize(userId, merchantId, true);
+    const user = await this.authorize(userId, merchantId, true);
     if (!(live ? liveAvailable() : this.representativeSandboxEnabled(merchantId)))
       throw new ForbiddenException('Representative verification is not enabled for this workspace');
     const applicantId = externalUserId(merchantId, live ? "live:" + userId : userId);
-    return start ? sandboxLink(applicantId, live) : sandboxStatus(applicantId, live);
+    return start
+      ? sandboxLink(applicantId, live, live ? user.email : undefined)
+      : sandboxStatus(applicantId, live);
   }
 
   async save(

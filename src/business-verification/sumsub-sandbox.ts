@@ -50,9 +50,10 @@ async function request(method: 'GET' | 'POST', path: string, payload?: object, l
   }
 }
 
-export async function sandboxLink(userId: string, live = false) {
+export async function sandboxLink(userId: string, live = false, email?: string) {
   const data = await request('POST', '/resources/sdkIntegrations/levels/-/websdkLink', {
     levelName: live ? levelName + "-live" : levelName, userId, ttlInSecs: 600,
+    ...(live && email ? { applicantIdentifiers: { email } } : {}),
     ...(live ? {
       redirect: {
         successUrl: 'https://www.stackaura.co.za/dashboard/verification/individual?sumsubReturn=1',
