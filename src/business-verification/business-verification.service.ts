@@ -70,7 +70,7 @@ export class BusinessVerificationService {
         where: { merchantId },
       }),
       verificationAvailable: false,
-      representativeLiveAvailable: this.representativeLiveEnabled(merchantId),
+      representativeLiveAvailable: liveAvailable(),
       representativeSandboxAvailable: this.representativeSandboxEnabled(merchantId),
     };
   }
@@ -82,13 +82,9 @@ export class BusinessVerificationService {
     );
   }
 
-  private representativeLiveEnabled(merchantId: string) {
-    return liveAvailable() && process.env.SUMSUB_SANDBOX_MERCHANT_ID?.trim() === merchantId;
-  }
-
   async representativeSandbox(userId: string, merchantId: string, start: boolean, live = false) {
     await this.authorize(userId, merchantId, true);
-    if (!(live ? this.representativeLiveEnabled(merchantId) : this.representativeSandboxEnabled(merchantId)))
+    if (!(live ? liveAvailable() : this.representativeSandboxEnabled(merchantId)))
       throw new ForbiddenException('Representative verification is not enabled for this workspace');
     const applicantId = externalUserId(merchantId, live ? "live:" + userId : userId);
     return start ? sandboxLink(applicantId, live) : sandboxStatus(applicantId, live);
