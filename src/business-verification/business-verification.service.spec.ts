@@ -76,6 +76,39 @@ describe('Business verification', () => {
       service.save('user', 'merchant', profile, false),
     ).rejects.toThrow(ForbiddenException);
   });
+  it('offers live verification outside the sandbox workspace only to its owners', async () => {
+    const env = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      NODE_ENV: 'production',
+      SUMSUB_LIVE_APP_TOKEN: 'prd:test',
+      SUMSUB_LIVE_SECRET_KEY: 'test-live-secret',
+      SUMSUB_APP_TOKEN: 'sbx:test',
+      SUMSUB_SECRET_KEY: 'test-sandbox-secret',
+      SUMSUB_SANDBOX_MERCHANT_ID: 'sandbox-merchant',
+    });
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 404 }),
+    );
+    try {
+      await expect(service.get('user', 'other-merchant')).resolves.toMatchObject({
+        representativeLiveAvailable: true,
+        representativeSandboxAvailable: false,
+      });
+      await expect(service.representativeSandbox('user', 'other-merchant', false, true))
+        .resolves.toEqual({ status: 'NOT_STARTED' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await expect(service.representativeSandbox('user', 'other-merchant', false))
+        .rejects.toThrow(ForbiddenException);
+      prisma.membership.findUnique.mockResolvedValue({ role: 'MEMBER' });
+      await expect(service.representativeSandbox('user', 'other-merchant', true, true))
+        .rejects.toThrow(ForbiddenException);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+      env.restore();
+    }
+  });
   it('records a submission without claiming verification or activating payments', async () => {
     prisma.businessVerification.findUnique.mockResolvedValue(null);
     prisma.businessVerification.create.mockImplementation(({ data }) =>
