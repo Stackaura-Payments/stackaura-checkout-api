@@ -53,6 +53,12 @@ async function request(method: 'GET' | 'POST', path: string, payload?: object, l
 export async function sandboxLink(userId: string, live = false) {
   const data = await request('POST', '/resources/sdkIntegrations/levels/-/websdkLink', {
     levelName: live ? levelName + "-live" : levelName, userId, ttlInSecs: 600,
+    ...(live ? {
+      redirect: {
+        successUrl: 'https://www.stackaura.co.za/dashboard/verification/individual?sumsubReturn=1',
+        rejectUrl: 'https://www.stackaura.co.za/dashboard/verification/individual?sumsubReturn=1',
+      },
+    } : {}),
   }, live);
   const url = URL.parse(typeof data?.url === 'string' ? data.url : '');
   if (url?.protocol !== 'https:' || url.host !== host || url.username || url.password ||
