@@ -9,7 +9,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { resolveDefaultMerchantPlanCode } from '../payments/monetization.config';
 
-import { externalUserId, sandboxAvailable, sandboxLink, sandboxStatus } from './sumsub-sandbox';
+import { externalUserId, liveAvailable, sandboxAvailable, sandboxLink, sandboxStatus } from './sumsub-sandbox';
 
 const fields = {
   legalName: 200,
@@ -70,6 +70,7 @@ export class BusinessVerificationService {
         where: { merchantId },
       }),
       verificationAvailable: false,
+      representativeLiveAvailable: this.representativeLiveEnabled(merchantId),
       representativeSandboxAvailable: this.representativeSandboxEnabled(merchantId),
     };
   }
@@ -81,12 +82,16 @@ export class BusinessVerificationService {
     );
   }
 
-  async representativeSandbox(userId: string, merchantId: string, start: boolean) {
+  private representativeLiveEnabled(merchantId: string) {
+    return liveAvailable() && process.env.SUMSUB_SANDBOX_MERCHANT_ID?.trim() === merchantId;
+  }
+
+  async representativeSandbox(userId: string, merchantId: string, start: boolean, live = false) {
     await this.authorize(userId, merchantId, true);
-    if (!this.representativeSandboxEnabled(merchantId))
-      throw new ForbiddenException('Representative sandbox is not enabled for this workspace');
-    const applicantId = externalUserId(merchantId, userId);
-    return start ? sandboxLink(applicantId) : sandboxStatus(applicantId);
+    if (!(live ? this.representativeLiveEnabled(merchantId) : this.representativeSandboxEnabled(merchantId)))
+      throw new ForbiddenException('Representative verification is not enabled for this workspace');
+    const applicantId = externalUserId(merchantId, live ? "live:" + userId : userId);
+    return start ? sandboxLink(applicantId, live) : sandboxStatus(applicantId, live);
   }
 
   async save(
