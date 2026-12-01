@@ -9,6 +9,8 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { resolveDefaultMerchantPlanCode } from '../payments/monetization.config';
 
+import { externalUserId, sandboxAvailable, sandboxLink, sandboxStatus } from './sumsub-sandbox';
+
 const fields = {
   legalName: 200,
   registrationNumber: 80,
@@ -68,7 +70,23 @@ export class BusinessVerificationService {
         where: { merchantId },
       }),
       verificationAvailable: false,
+      representativeSandboxAvailable: this.representativeSandboxEnabled(merchantId),
     };
+  }
+
+  private representativeSandboxEnabled(merchantId: string) {
+    return sandboxAvailable() && (
+      process.env.NODE_ENV !== 'production' ||
+      process.env.SUMSUB_SANDBOX_MERCHANT_ID?.trim() === merchantId
+    );
+  }
+
+  async representativeSandbox(userId: string, merchantId: string, start: boolean) {
+    await this.authorize(userId, merchantId, true);
+    if (!this.representativeSandboxEnabled(merchantId))
+      throw new ForbiddenException('Representative sandbox is not enabled for this workspace');
+    const applicantId = externalUserId(merchantId, userId);
+    return start ? sandboxLink(applicantId) : sandboxStatus(applicantId);
   }
 
   async save(
