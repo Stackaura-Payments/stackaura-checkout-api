@@ -109,6 +109,35 @@ describe('Business verification', () => {
       env.restore();
     }
   });
+  it('passes the account email on live verification links only', async () => {
+    const email = 'representative@example.test';
+    prisma.user.findUnique.mockResolvedValue({ isActive: true, email });
+    const env = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      NODE_ENV: 'production',
+      SUMSUB_LIVE_APP_TOKEN: 'prd:test',
+      SUMSUB_LIVE_SECRET_KEY: 'test-live-secret',
+      SUMSUB_APP_TOKEN: 'sbx:test',
+      SUMSUB_SECRET_KEY: 'test-sandbox-secret',
+      SUMSUB_SANDBOX_MERCHANT_ID: 'merchant',
+    });
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
+      async () => Response.json({ url: 'https://in.sumsub.com/websdk/p/test' }),
+    );
+    try {
+      await service.representativeSandbox('user', 'merchant', true, true);
+      await service.representativeSandbox('user', 'merchant', true);
+      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+        applicantIdentifiers: { email },
+        levelName: 'stackaura-representative-kyc-live',
+      });
+      expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body)))
+        .not.toHaveProperty('applicantIdentifiers');
+    } finally {
+      fetchMock.mockRestore();
+      env.restore();
+    }
+  });
   it('records a submission without claiming verification or activating payments', async () => {
     prisma.businessVerification.findUnique.mockResolvedValue(null);
     prisma.businessVerification.create.mockImplementation(({ data }) =>
