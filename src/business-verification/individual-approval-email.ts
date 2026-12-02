@@ -7,6 +7,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
+import { individualApprovalLetter } from './individual-approval-letter';
 
 const retryWindowMs = 23 * 60 * 60 * 1000;
 const retryDelayMs = 5 * 60 * 1000;
@@ -85,11 +86,7 @@ export class IndividualApprovalEmailService {
             from,
             to: [user.email],
             subject: 'Your StackAura identity verification was approved',
-            text: [
-              'Your individual identity verification was approved.',
-              'Sign in to StackAura to continue to Business Verification:',
-              'https://www.stackaura.co.za/dashboard/verification/individual',
-            ].join('\n\n'),
+            ...individualApprovalLetter,
           }),
           signal: AbortSignal.timeout(10000),
           redirect: 'error',
