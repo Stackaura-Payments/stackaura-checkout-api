@@ -142,6 +142,8 @@ model Membership {
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
 
+  individualApprovalEmails IndividualApprovalEmail[]
+
   @@unique([userId, merchantId])
   @@index([merchantId])
   @@index([userId])
@@ -667,4 +669,17 @@ model PaystackRefundOutbox {
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Restrict)
   @@unique([refundId, version])
   @@index([deliveredAt, createdAt])
+}
+
+model IndividualApprovalEmail {
+  externalUserId String    @id
+  membershipId   String
+  queuedAt       DateTime?
+  nextAttemptAt  DateTime?
+  firstAttemptAt DateTime?
+  sentAt         DateTime?
+  membership     Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([membershipId])
+  @@index([nextAttemptAt])
 }
