@@ -62,6 +62,7 @@ export class MerchantsController {
           writeOnly: true,
         },
         country: { type: 'string', example: 'ZA' },
+        requestedPlanCode: { type: 'string', enum: ['starter', 'growth'] },
       },
     },
   })
@@ -73,6 +74,7 @@ export class MerchantsController {
       email: string;
       password: string;
       country?: string;
+      requestedPlanCode?: unknown;
     },
   ) {
     return this.merchantsService.createMerchantAccount(body);

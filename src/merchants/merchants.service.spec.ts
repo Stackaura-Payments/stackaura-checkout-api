@@ -487,7 +487,7 @@ describe('MerchantsService', () => {
     );
   });
 
-  it('assigns the default merchant plan during pending signup onboarding', async () => {
+  it('stores the requested plan without changing the assigned plan', async () => {
     process.env.STACKAURA_DEFAULT_MERCHANT_PLAN = 'starter';
     (prisma.merchant.findFirst as jest.Mock).mockResolvedValue(null);
     (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
@@ -497,6 +497,7 @@ describe('MerchantsService', () => {
       email: 'owner@example.com',
       isActive: false,
       planCode: 'starter',
+      requestedPlanCode: 'growth',
       createdAt: new Date('2026-03-20T00:00:00.000Z'),
       updatedAt: new Date('2026-03-20T00:00:00.000Z'),
     });
@@ -512,6 +513,7 @@ describe('MerchantsService', () => {
         businessName: 'Starter Merchant',
         email: 'owner@example.com',
         password: 'password123',
+        requestedPlanCode: 'growth',
       }),
     ).resolves.toEqual(
       expect.objectContaining({
@@ -519,6 +521,7 @@ describe('MerchantsService', () => {
         merchant: expect.objectContaining({
           id: 'm-1',
           planCode: 'starter',
+          requestedPlanCode: 'growth',
           plan: {
             code: 'starter',
             source: 'merchant_assigned',
@@ -535,6 +538,7 @@ describe('MerchantsService', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           planCode: 'starter',
+          requestedPlanCode: 'growth',
         }),
       }),
     );

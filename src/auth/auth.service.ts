@@ -143,6 +143,7 @@ export class AuthService {
             email: true,
             isActive: true,
             planCode: true,
+            requestedPlanCode: true,
           },
         },
       },
