@@ -24,6 +24,7 @@ import {
   resolveMerchantPlan,
 } from '../payments/monetization.config';
 import { PrismaService } from '../prisma/prisma.service';
+import { readRequestedPlanCode } from './requested-plan';
 import { decryptStoredSecret, encryptStoredSecret } from '../security/secrets';
 import * as argon2 from 'argon2';
 import crypto from 'crypto';
@@ -530,6 +531,7 @@ export class MerchantsService {
       email: string;
       password: string;
       country?: string;
+      requestedPlanCode?: unknown;
     },
     options: {
       isActive: boolean;
@@ -539,6 +541,7 @@ export class MerchantsService {
     },
   ) {
     const { businessName, email, password } = body;
+    const requestedPlanCode = readRequestedPlanCode(body.requestedPlanCode);
     const normalizedEmail = email?.trim().toLowerCase();
     const normalizedBusinessName = businessName?.trim();
 
@@ -582,6 +585,7 @@ export class MerchantsService {
             email: normalizedEmail,
             isActive: options.isActive,
             planCode: resolveDefaultMerchantPlanCode(),
+            ...(requestedPlanCode ? { requestedPlanCode } : {}),
           },
         });
 
@@ -738,6 +742,7 @@ export class MerchantsService {
     email: string;
     password: string;
     country?: string;
+    requestedPlanCode?: unknown;
   }) {
     return this.createMerchantAccountInternal(body, {
       isActive: true,

@@ -34,6 +34,7 @@ model Merchant {
   whatsappPhoneNumberId String?               @unique
   whatsappWabaId        String?
   planCode              String                @default("growth")
+  requestedPlanCode     String?
   platformFeeBps        Int                   @default(0)
   platformFeeFixedCents Int                   @default(0)
   gatewayOrder          Json                  @default("[\"OZOW\", \"PAYFAST\"]")
