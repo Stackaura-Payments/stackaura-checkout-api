@@ -101,6 +101,40 @@ export class WhatsAppService {
   private readonly logger = new Logger(WhatsAppService.name);
   private readonly processedMessageIds = new Set<string>();
   private readonly conversationIdsByWaId = new Map<string, string>();
+  private readonly recentExchanges = new Map<string, {
+    updatedAt: number;
+    history: WhatsAppAiHistoryMessage[];
+  }>();
+
+  private conversationKey(message: InboundWhatsAppMessage) {
+    return JSON.stringify([message.wabaId, message.phoneNumberId, message.waId]);
+  }
+
+  private recentHistory(message: InboundWhatsAppMessage) {
+    if (this.readAiMaxHistoryMessages() <= 0) return [];
+    const key = this.conversationKey(message);
+    const entry = this.recentExchanges.get(key);
+    if (!entry || Date.now() - entry.updatedAt > 30 * 60 * 1000) {
+      this.recentExchanges.delete(key);
+      return [];
+    }
+    return entry.history.slice(-this.readAiMaxHistoryMessages());
+  }
+
+  private rememberExchange(message: InboundWhatsAppMessage, reply: string) {
+    if (this.readAiMaxHistoryMessages() <= 0) return;
+    const key = this.conversationKey(message);
+    const history = [
+      ...this.recentHistory(message),
+      { role: 'USER', content: message.textBody.slice(0, 2000) },
+      { role: 'ASSISTANT', content: reply.slice(0, 2000) },
+    ].slice(-this.readAiMaxHistoryMessages());
+    this.recentExchanges.delete(key);
+    this.recentExchanges.set(key, { updatedAt: Date.now(), history });
+    while (this.recentExchanges.size > 500) {
+      this.recentExchanges.delete(this.recentExchanges.keys().next().value!);
+    }
+  }
   private readonly aiReplyTimeoutMs = this.readAiReplyTimeoutMs();
   private readonly aiContextTimeoutMs = 1000;
 
@@ -270,6 +304,7 @@ export class WhatsAppService {
 
     const reply = await this.generateSynchronousReply(message);
     await this.sendTextMessage(message.waId, reply.body);
+    this.rememberExchange(message, reply.body);
 
     this.logger.log(
       `WhatsApp AI reply sent: ${JSON.stringify({
@@ -657,7 +692,9 @@ export class WhatsAppService {
               paymentProviders: aiContext.paymentProviders,
               supportEmail: aiContext.supportEmail,
             },
-        history: aiContext.history,
+        history: this.recentHistory(message).length
+          ? this.recentHistory(message)
+          : aiContext.history,
         publicSiteUrl: this.readPublicSiteUrl(),
         supportEmail: this.readSupportEmail(),
         maxReplyChars: this.readAiMaxReplyChars(),

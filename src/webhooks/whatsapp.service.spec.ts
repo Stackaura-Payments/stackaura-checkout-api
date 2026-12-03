@@ -62,6 +62,28 @@ describe('WhatsAppService', () => {
     process.env = { ...originalEnv };
   });
 
+  it('keeps generic follow-ups and isolates them by receiving number', async () => {
+    await service.handleIncomingWebhook(buildTextPayload({ text: 'Merchant insights' }));
+    await service.handleIncomingWebhook(buildTextPayload({ messageId: 'wamid.2', text: 'Yes please' }));
+    const followup = JSON.parse(String(fetchSpy.mock.calls[1][1].body));
+    expect(followup.input[1].content[0].text).toContain('User: Merchant insights');
+    expect(followup.input[1].content[0].text).toContain('Assistant: Thanks for contacting');
+    const other = buildTextPayload({ messageId: 'wamid.3', text: 'Hello' });
+    other.entry[0].changes[0].value.metadata.phone_number_id = 'other-number';
+    await service.handleIncomingWebhook(other);
+    const isolated = JSON.parse(String(fetchSpy.mock.calls[2][1].body));
+    expect(isolated.input[1].content[0].text).toContain('Recent conversation history: none');
+  });
+
+  it('expires short-term generic history after 30 minutes', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    await service.handleIncomingWebhook(buildTextPayload({ text: 'Merchant insights' }));
+    clock.mockReturnValue(31 * 60 * 1000);
+    await service.handleIncomingWebhook(buildTextPayload({ messageId: 'wamid.2', text: 'Hello' }));
+    const prompt = JSON.parse(String(fetchSpy.mock.calls[1][1].body));
+    expect(prompt.input[1].content[0].text).toContain('Recent conversation history: none');
+  });
+
   it('sends an AI reply even when Prisma and SupportService hang', async () => {
     process.env.WHATSAPP_ASYNC_PERSISTENCE_ENABLED = 'true';
     prisma.merchant.findFirst.mockReturnValueOnce(new Promise(() => undefined));
