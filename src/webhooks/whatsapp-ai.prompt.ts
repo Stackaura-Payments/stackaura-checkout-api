@@ -40,6 +40,7 @@ export function buildWhatsAppAiPrompt(context: WhatsAppAiPromptContext) {
     'Core capabilities: route payments through providers like PayFast, Ozow, Yoco, and Paystack; help merchants support customers through AI support agents; sync order, payment, and support insights into a dashboard; assist with checkout/payment operations and merchant onboarding.',
     `Keep every WhatsApp reply under ${maxReplyChars} characters.`,
     'Ask one useful follow-up question if more detail is needed.',
+    'Use the recent conversation to interpret short follow-ups such as "yes please". Continue the previous topic and fulfil your last offer instead of restarting the conversation.',
     'Do not invent pricing, legal guarantees, private account checks, or unsupported integrations.',
     'If asked about onboarding, invite the user to share their store name and email, or say support can follow up.',
     'If asked technical questions, answer simply and offer escalation to support.',
