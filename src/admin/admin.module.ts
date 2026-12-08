@@ -4,10 +4,11 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { AdminAccessGuard } from './admin-access.guard';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
+import { BusinessReviewService } from './business-review.service';
 
 @Module({
   imports: [PrismaModule, AuthModule],
   controllers: [AdminController],
-  providers: [AdminService, AdminAccessGuard],
+  providers: [AdminService, AdminAccessGuard, BusinessReviewService],
 })
 export class AdminModule {}

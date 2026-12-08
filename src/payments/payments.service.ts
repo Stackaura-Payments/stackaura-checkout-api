@@ -2,6 +2,7 @@ import { postPaymentLedger, type PaymentLedgerInput } from './payment-ledger';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -27,6 +28,7 @@ import { OzowGateway } from '../gateways/ozow.gateway';
 import { PaystackGateway } from '../gateways/paystack.gateway';
 import { YocoGateway } from '../gateways/yoco.gateway';
 import { MerchantsService } from '../merchants/merchants.service';
+import { assertLivePaymentApproval } from '../business-verification/live-payment-approval';
 import {
   OZOW_CANCEL_URL,
   OZOW_ERROR_URL,
@@ -201,6 +203,49 @@ export class PaymentsService {
     private readonly paystackGateway: PaystackGateway,
     private readonly merchantsService: MerchantsService,
   ) {}
+
+  private isTestGateway(gateway: GatewayProvider, merchant: MerchantGatewayConfig) {
+    switch (gateway) {
+      case GatewayProvider.OZOW:
+        return merchant.ozowIsTest === true;
+      case GatewayProvider.YOCO:
+        return merchant.yocoTestMode === true &&
+          !merchant.yocoSecretKey?.startsWith('sk_live_') &&
+          !merchant.yocoPublicKey?.startsWith('pk_live_');
+      case GatewayProvider.PAYSTACK:
+        return merchant.paystackTestMode === true &&
+          !merchant.paystackSecretKey?.startsWith('sk_live_');
+      case GatewayProvider.PAYFAST: {
+        const processUrl = process.env.PAYFAST_PROCESS_URL?.trim();
+        return processUrl
+          ? URL.parse(processUrl)?.origin === 'https://sandbox.payfast.co.za'
+          : merchant.payfastIsSandbox === true;
+      }
+    }
+  }
+
+  private async requireGatewayApproval(gateway: GatewayProvider, merchant: MerchantGatewayConfig) {
+    const testMode = this.isTestGateway(gateway, merchant) === true;
+    if (!testMode) await assertLivePaymentApproval(this.prisma, merchant.id);
+    return testMode;
+  }
+
+  private async requireStoredRedirectApproval(
+    merchantId: string,
+    rawGateway: Prisma.JsonValue | null | undefined,
+    redirect: ReturnType<PaymentsService['extractRedirectState']>,
+  ) {
+    if (!redirect.redirectUrl && !redirect.redirectForm) return;
+    const request = this.asRecord(this.asRecord(rawGateway)?.request);
+    if (request?.testMode === true) return;
+    if (request?.testMode === undefined) {
+      const raw = this.asRecord(request?.raw);
+      if (raw?.testMode === true || redirect.redirectForm?.fields.IsTest === 'true' ||
+          (redirect.redirectUrl && URL.parse(redirect.redirectUrl)?.origin === 'https://sandbox.payfast.co.za')) return;
+    }
+    await assertLivePaymentApproval(this.prisma, merchantId);
+  }
+
   private async createGatewayRedirect(args: {
     gateway: GatewayProvider;
     payment: PaymentForRedirect;
@@ -212,9 +257,10 @@ export class PaymentsService {
     notifyUrl?: string;
     bankReference?: string;
   }) {
+    const testMode = await this.requireGatewayApproval(args.gateway, args.merchant);
     const adapter = this.gatewayRegistry.get(args.gateway);
 
-    return adapter.createPayment({
+    const session = await adapter.createPayment({
       merchantId: args.merchant.id,
       paymentId: args.payment.id,
       reference: args.payment.reference,
@@ -248,6 +294,7 @@ export class PaymentsService {
         paystackTestMode: args.merchant.paystackTestMode,
       },
     });
+    return { ...session, testMode };
   }
 
   private intentReferenceFromId(intentId: string) {
@@ -315,12 +362,13 @@ export class PaymentsService {
 
   private gatewayRequestSnapshot(
     gateway: GatewayProvider,
-    session: GatewayCreatePaymentResult,
+    session: GatewayCreatePaymentResult & { testMode: boolean },
   ): Prisma.InputJsonObject {
     return {
       provider: gateway,
       externalReference: session.externalReference ?? null,
       request: {
+        testMode: session.testMode,
         redirectUrl: session.redirectUrl,
         redirectForm: session.redirectForm ?? null,
         raw: session.raw ?? null,
@@ -962,6 +1010,7 @@ export class PaymentsService {
     const redirectState = this.extractRedirectState(
       latestAttempt?.rawGateway ?? null,
     );
+    await this.requireStoredRedirectApproval(merchantId, latestAttempt?.rawGateway, redirectState);
 
     return {
       id: intent.id,
@@ -1028,6 +1077,7 @@ export class PaymentsService {
       payment.rawGateway,
       latestAttempt?.redirectUrl ?? null,
     );
+    await this.requireStoredRedirectApproval(merchantId, payment.rawGateway, redirectState);
     const routingSummary = this.extractStoredRoutingSummary(
       payment.rawGateway,
       payment.gateway,
@@ -1071,7 +1121,7 @@ export class PaymentsService {
       merchantPlanCode: monetizationSummary.merchantPlanCode,
       platformFeeRuleType: monetizationSummary.platformFeeRuleType,
       platformFeeSource: monetizationSummary.platformFeeSource,
-      attempts: this.toAttemptSummaries(payment.attempts, true),
+      attempts: await this.paymentAttemptSummariesWithRedirects(merchantId, payment.attempts, redirectState.redirectUrl),
       currentAttemptId: this.currentAttemptId(payment.attempts),
     };
   }
@@ -1514,6 +1564,7 @@ export class PaymentsService {
           initializationFailures,
         };
       } catch (error) {
+        if (error instanceof ForbiddenException) throw error;
         lastError = error;
         const nextCandidate =
           args.routingDecision.eligibleGateways[index + 1]?.gateway ?? null;
@@ -1686,6 +1737,28 @@ export class PaymentsService {
     }));
   }
 
+  private async paymentAttemptSummariesWithRedirects(
+    merchantId: string,
+    attempts: AttemptRecord[],
+    checkedRedirectUrl?: string | null,
+  ) {
+    const isSafe = (redirectUrl?: string | null) =>
+      !redirectUrl || redirectUrl === checkedRedirectUrl ||
+      URL.parse(redirectUrl)?.origin === 'https://sandbox.payfast.co.za';
+    if (attempts.some((attempt) => !isSafe(attempt.redirectUrl))) {
+      try {
+        await assertLivePaymentApproval(this.prisma, merchantId);
+      } catch (error) {
+        if (!(error instanceof ForbiddenException)) throw error;
+        return this.toAttemptSummaries(attempts.map((attempt) => ({
+          ...attempt,
+          redirectUrl: isSafe(attempt.redirectUrl) ? attempt.redirectUrl : undefined,
+        })), true);
+      }
+    }
+    return this.toAttemptSummaries(attempts, true);
+  }
+
   private currentAttemptId(attempts: AttemptRecord[] | undefined) {
     return attempts && attempts.length > 0 ? attempts[0].id : null;
   }
@@ -1756,6 +1829,7 @@ export class PaymentsService {
       data?.paymentMethodPreference,
     );
     const gateway = routingDecision.selectedGateway;
+    await this.requireGatewayApproval(gateway, merchant);
 
     const intent = await this.prisma.paymentIntent.create({
       data: {
@@ -1898,6 +1972,7 @@ export class PaymentsService {
     const redirectState = this.extractRedirectState(
       latestAttempt?.rawGateway ?? null,
     );
+    await this.requireStoredRedirectApproval(merchantId, latestAttempt?.rawGateway, redirectState);
 
     return {
       ...intent,
@@ -1991,6 +2066,7 @@ export class PaymentsService {
       data?.paymentMethodPreference,
     );
     const gateway = routingDecision.selectedGateway;
+    await this.requireGatewayApproval(gateway, merchant);
     const checkoutToken = this.randomToken();
     const expiresAt = new Date(Date.now() + expiresInMinutes * 60 * 1000);
 
@@ -2141,6 +2217,7 @@ export class PaymentsService {
         'Ozow is not configured for this environment',
       );
     }
+    await this.requireGatewayApproval(GatewayProvider.OZOW, merchant);
 
     const baseAmountCents = this.parsePositiveInt(
       data?.amountCents,
@@ -2509,6 +2586,7 @@ export class PaymentsService {
       latestAttempt?.redirectUrl ?? null,
     );
 
+    await this.requireStoredRedirectApproval(payment.merchantId, payment.rawGateway, redirectState);
     return {
       checkoutToken: payment.checkoutToken,
       merchantName: payment.merchant?.name ?? 'Merchant',
@@ -2599,6 +2677,7 @@ export class PaymentsService {
       payment.gateway === selectedGateway &&
       (redirectState.redirectForm || redirectState.redirectUrl)
     ) {
+      await this.requireStoredRedirectApproval(payment.merchantId, payment.rawGateway, redirectState);
       return {
         paymentId: payment.id,
         reference: payment.reference,
@@ -3694,6 +3773,7 @@ export class PaymentsService {
       rawGateway,
       latestAttempt?.redirectUrl ?? null,
     );
+    await this.requireStoredRedirectApproval(merchantId, rawGateway, redirectState);
     const routingSummary = this.extractStoredRoutingSummary(
       rawGateway,
       rest.gateway,
@@ -3722,7 +3802,7 @@ export class PaymentsService {
       merchantPlanCode: monetizationSummary.merchantPlanCode,
       platformFeeRuleType: monetizationSummary.platformFeeRuleType,
       platformFeeSource: monetizationSummary.platformFeeSource,
-      attempts: this.toAttemptSummaries(attempts, true),
+      attempts: await this.paymentAttemptSummariesWithRedirects(merchantId, attempts, redirectState.redirectUrl),
       currentAttemptId: this.currentAttemptId(attempts),
     };
   }
@@ -3759,7 +3839,7 @@ export class PaymentsService {
       paymentId: payment.id,
       reference: payment.reference,
       currentAttemptId: this.currentAttemptId(payment.attempts),
-      attempts: this.toAttemptSummaries(payment.attempts, true),
+      attempts: await this.paymentAttemptSummariesWithRedirects(merchantId, payment.attempts),
     };
   }
 

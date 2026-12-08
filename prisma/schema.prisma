@@ -129,6 +129,20 @@ model BusinessVerification {
   updatedAt         DateTime @updatedAt
   createdAt         DateTime @default(now())
   merchant          Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  reviews           BusinessVerificationReview[]
+}
+
+model BusinessVerificationReview {
+  id             String   @id @default(uuid())
+  merchantId     String
+  reviewerUserId String
+  previousStatus String
+  decision       String
+  reason         String
+  createdAt      DateTime @default(now())
+  profile        BusinessVerification @relation(fields: [merchantId], references: [merchantId], onDelete: Restrict)
+
+  @@index([merchantId, createdAt])
 }
 
 model Membership {

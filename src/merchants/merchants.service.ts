@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { GatewayProvider, PaymentStatus, Prisma } from '@prisma/client';
+import { assertLivePaymentApproval } from '../business-verification/live-payment-approval';
 import { resolveOzowConfig } from '../gateways/ozow.config';
 import {
   assertPaystackConfigConsistency,
@@ -493,6 +494,9 @@ export class MerchantsService {
     client: PrismaService | Prisma.TransactionClient = this.prisma,
   ) {
     const normalizedEnv = this.normalizeApiKeyEnvironment(args.environment);
+    if (normalizedEnv === 'live') {
+      await assertLivePaymentApproval(client, args.merchantId);
+    }
     const keyPrefix = normalizedEnv === 'live' ? 'ck_live' : 'ck_test';
     const apiKeyPlain = this.generateApiKey(keyPrefix);
     const keyHash = this.hashApiKey(apiKeyPlain);
@@ -748,6 +752,7 @@ export class MerchantsService {
       isActive: true,
       issueApiKey: true,
       apiKeyLabel: 'default',
+      environment: 'test',
     });
   }
 
