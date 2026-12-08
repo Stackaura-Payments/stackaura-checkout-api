@@ -9,8 +9,10 @@ import { MerchantsService } from '../merchants/merchants.service';
 import { PaymentsService } from './payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RoutingEngine } from '../routing/routing.engine';
+import * as approval from '../business-verification/live-payment-approval';
 
 describe('PaymentsService', () => {
+  afterEach(() => jest.restoreAllMocks());
   let service: PaymentsService;
   let fetchMock: jest.Mock;
   let ozowGateway: OzowGateway;
@@ -947,6 +949,7 @@ describe('PaymentsService', () => {
       expiresAt: new Date('2026-03-19T10:15:00.000Z'),
       gateway: null,
       rawGateway: {
+        request: { testMode: true },
         routing: {
           requestedGateway: 'PAYSTACK',
         },
@@ -1207,6 +1210,7 @@ describe('PaymentsService', () => {
   });
 
   it('uses live PayFast process host when merchant payfastIsSandbox=false', async () => {
+    jest.spyOn(approval, 'assertLivePaymentApproval').mockResolvedValue(undefined);
     prisma.merchant.findUnique.mockResolvedValue({
       ...merchantBase,
       payfastMerchantId: '10046276',
@@ -1773,6 +1777,7 @@ describe('PaymentsService', () => {
   });
 
   it('returns payment with attempts and currentAttemptId by reference', async () => {
+    jest.spyOn(approval, 'assertLivePaymentApproval').mockResolvedValue(undefined);
     prisma.payment.findFirst.mockResolvedValue({
       id: 'p-ref',
       merchantId: 'm-1',
@@ -1830,6 +1835,7 @@ describe('PaymentsService', () => {
   });
 
   it('lists attempts newest-first by payment reference', async () => {
+    jest.spyOn(approval, 'assertLivePaymentApproval').mockResolvedValue(undefined);
     prisma.payment.findFirst.mockResolvedValue({
       id: 'p-attempts',
       reference: 'INV-ATTEMPTS',
